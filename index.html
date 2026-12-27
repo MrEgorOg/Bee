@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="ru">
 <head>
@@ -15,20 +14,20 @@ p{margin:8px;color:#fff;text-shadow:0 1px 4px #000}
 </head>
 <body>
 <video id="v" playsinline muted autoplay></video>
-<div id="ui"><button id="b">Запустить AR</button><p id="m">Проверяю телефон…</p></div>
+<div id="ui"><button id="b">Включить камеру</button><p id="m">Коснитесь экрана, и пчела полетит туда</p></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const T=THREE,R=new T.WebGLRenderer({alpha:true,antialias:true});
-R.setPixelRatio(Math.min(devicePixelRatio,2));R.xr.enabled=true;R.outputEncoding=T.sRGBEncoding;
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=T.sRGBEncoding;
 document.body.insertBefore(R.domElement,ui);
-const S=new T.Scene(),C=new T.PerspectiveCamera(65,1,.01,30);
+const S=new T.Scene(),C=new T.PerspectiveCamera(60,1,.1,100);
 S.add(new T.HemisphereLight(0xffffff,0x554433,1));
 R.toneMapping=T.ACESFilmicToneMapping;R.toneMappingExposure=1.15;
 const back=new T.DirectionalLight(0xffe2b0,.7);back.position.set(-2,1,-1);S.add(back);
 const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(1,2,1);S.add(sun);
 
 // модель пчелы
-const bee=new T.Group(),model=new T.Group();bee.add(model);model.scale.setScalar(.09);S.add(bee);bee.visible=false;
+const bee=new T.Group(),model=new T.Group();bee.add(model);model.scale.setScalar(.7);S.add(bee);bee.visible=false;
 const mat=(color,o={})=>new T.MeshStandardMaterial(Object.assign({color,roughness:.8},o));
 const dark=mat(0x1c140c),rnd=(a=1)=>(Math.random()-.5)*a;
 function part(sx,sy,sz,x,y,z,m,fur,colorAt){
@@ -100,68 +99,39 @@ for(const s of[1,-1])for(const[x,w,l]of[[.15,.34,.95],[-.08,.24,.65]]){
     const h=new T.Group();h.rotation.x=a;h.add(t);g.add(h)}model.add(g);wings.push([g,s]);
 }
 
-// положение в пространстве
-const home=new T.Vector3(0,0,-.8),prev=new T.Vector3();
-let placed=false,ready=false,xr=false;
-function place(){
-  const cam=C;cam.updateMatrixWorld();
-  const d=new T.Vector3(0,0,-1).transformDirection(cam.matrixWorld);
-  home.setFromMatrixPosition(cam.matrixWorld).addScaledVector(d,.8);
-  bee.position.copy(home);placed=bee.visible=true;
-}
-function size(){if(R.xr.isPresenting)return;R.setSize(innerWidth,innerHeight,false);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
+let target=null,yaw=0,pitch=0,base=null;
+function size(){R.setSize(innerWidth,innerHeight,false);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
 addEventListener('resize',size);size();
-
-const hasXR=navigator.xr?navigator.xr.isSessionSupported('immersive-ar').catch(()=>false):Promise.resolve(false);
-let useXR=false;
-b.disabled=true;
-hasXR.then(ok=>{useXR=ok;b.disabled=false;m.textContent=ok?'Полный AR: вокруг пчелы можно ходить':'Упрощённый режим: поворачивайте телефон, стоя на месте'});
-
-async function startXR(){
-  const session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['dom-overlay'],domOverlay:{root:document.body}});
-  R.xr.setReferenceSpaceType('local');
-  await R.xr.setSession(session);
-  xr=ready=true;placed=false;v.hidden=b.hidden=true;document.documentElement.style.background=document.body.style.background='transparent';
-  m.textContent='Коснитесь экрана, чтобы переместить пчелу перед собой';
-  session.addEventListener('select',place);
-  session.addEventListener('end',()=>location.reload());
-}
-async function startSimple(){
-  if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission().catch(()=>{});
-  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-  await v.play();b.hidden=true;
-  m.textContent='Поворачивайте телефон. Касание переносит пчелу перед вами';
-  const zee=new T.Vector3(0,0,1),fix=new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),q=new T.Quaternion(),rad=T.MathUtils.degToRad;
-  addEventListener('deviceorientation',e=>{
-    if(e.alpha===null)return;
-    C.quaternion.setFromEuler(new T.Euler(rad(e.beta),rad(e.alpha),-rad(e.gamma),'YXZ')).multiply(fix)
-      .multiply(q.setFromAxisAngle(zee,-rad(screen.orientation?screen.orientation.angle:0)));
-    if(!ready){ready=true;place()}
-  });
-  setTimeout(()=>{if(!ready){ready=true;place()}},1500);
-  R.domElement.addEventListener('pointerdown',place);
-}
+R.domElement.addEventListener('pointerdown',e=>{
+  const p=new T.Vector3(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2,.5).unproject(C).sub(C.position).normalize();
+  target=C.position.clone().addScaledVector(p,4);
+});
 b.onclick=async()=>{
+  m.textContent='Запрашиваю камеру…';
   try{
-    if(useXR){
-      try{return await startXR()}
-      catch(e){if(xr||e.name!=='NotSupportedError')throw e;useXR=false}
-    }
-    await startSimple();
-  }catch(e){m.textContent='Не запустилось: '+e.name+' '+e.message}
+    if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission().catch(()=>{});
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await v.play();b.hidden=true;
+    m.textContent='Коснитесь экрана, и пчела полетит туда';
+    addEventListener('deviceorientation',e=>{
+      if(e.alpha===null)return;
+      if(!base)base={a:e.alpha,b:e.beta};
+      yaw=T.MathUtils.degToRad(((e.alpha-base.a+540)%360)-180);
+      pitch=T.MathUtils.degToRad(e.beta-base.b);
+    });
+  }catch(e){m.textContent='Ошибка камеры: '+e.name+' '+e.message}
 };
-
+bee.visible=true;bee.position.set(0,0,-4);
+const last=bee.position.clone();
 R.setAnimationLoop(ms=>{
   const t=(ms||0)/1000;
-  if(ready&&!placed&&xr&&t)place();
-  prev.copy(bee.position);
-  const goal=home.clone().add(new T.Vector3(Math.sin(t*.6)*.25,Math.sin(t*1.7)*.07,Math.sin(t*.9)*.2));
-  bee.position.lerp(goal,.04);
-  const d=bee.position.clone().sub(prev);
-  if(d.lengthSq()>1e-8){
-    const diff=Math.atan2(-d.z,d.x)-bee.rotation.y;
-    bee.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*.08;
-  }
+  C.rotation.set(pitch,yaw,0,'YXZ');
+  const goal=target||new T.Vector3(Math.sin(t*.7)*1.1,Math.sin(t*1.3)*.6,-4+Math.cos(t*.7));
+  bee.position.lerp(goal,.03);
+  bee.position.y+=Math.sin(t*9)*.004;
+  const dx=bee.position.x-last.x;
+  if(Math.abs(dx)>.002)bee.rotation.y+=((dx>0?-.4:Math.PI+.4)-bee.rotation.y)*.08;
+  last.copy(bee.position);
   wings.forEach(([w,s])=>w.rotation.x=-s*(.35+Math.sin(ms*.09)*.6));
   R.render(S,C);
 });
