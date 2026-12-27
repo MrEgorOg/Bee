@@ -141,7 +141,15 @@ async function startSimple(){
   setTimeout(()=>{if(!ready){ready=true;place()}},1500);
   R.domElement.addEventListener('pointerdown',place);
 }
-b.onclick=()=>(useXR?startXR():startSimple()).catch(e=>{m.textContent='Не запустилось: '+e.name+' '+e.message});
+b.onclick=async()=>{
+  try{
+    if(useXR){
+      try{return await startXR()}
+      catch(e){if(xr||e.name!=='NotSupportedError')throw e;useXR=false}
+    }
+    await startSimple();
+  }catch(e){m.textContent='Не запустилось: '+e.name+' '+e.message}
+};
 
 R.setAnimationLoop(ms=>{
   const t=(ms||0)/1000;
