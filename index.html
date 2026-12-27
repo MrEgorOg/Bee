@@ -15,6 +15,17 @@ p{margin:8px;color:#fff;text-shadow:0 1px 4px #000}
 <body>
 <video id="v" playsinline muted autoplay></video>
 <div id="ui"><button id="b">Включить камеру</button><p id="m">Коснитесь экрана, и пчела полетит туда</p></div>
+<script>
+b.onclick=async()=>{
+  m.textContent='Запрашиваю камеру…';
+  try{
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+    await v.play();
+    b.hidden=true;
+    m.textContent=window.THREE?'Коснитесь экрана, и пчела полетит туда':'Камера работает, но библиотека 3D не загрузилась';
+  }catch(e){m.textContent='Ошибка камеры: '+e.name+' '+e.message}
+};
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const R=new THREE.WebGLRenderer({alpha:true,antialias:true});
@@ -46,7 +57,7 @@ R.domElement.addEventListener('pointerdown',e=>{
   const p=new THREE.Vector3(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2,.5).unproject(C).sub(C.position).normalize();
   target=C.position.clone().addScaledVector(p,4);
 });
-b.onclick=async()=>{
+b.addEventListener('click',async()=>{
   try{
     if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
   }catch(e){}
@@ -56,11 +67,7 @@ b.onclick=async()=>{
     yaw=THREE.MathUtils.degToRad(((e.alpha-base.a+540)%360)-180);
     pitch=THREE.MathUtils.degToRad(e.beta-base.b);
   });
-  try{
-    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-    b.hidden=true;
-  }catch(e){m.textContent='Камера не открылась. Нужна ссылка https и разрешение на камеру.'}
-};
+},{once:true});
 let t=0,last=new THREE.Vector3(0,0,-4);
 R.setAnimationLoop(()=>{
   t+=.016;
