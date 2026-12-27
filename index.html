@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>AR-пчела</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#9fd0e8;font-family:system-ui,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;background:#333;font-family:system-ui,sans-serif}
 video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 #ui{position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));text-align:center}
 button{font:600 18px system-ui;padding:14px 26px;border:0;border-radius:30px;background:#ffc21c;color:#231a00}
@@ -14,71 +14,127 @@ p{margin:8px;color:#fff;text-shadow:0 1px 4px #000}
 </head>
 <body>
 <video id="v" playsinline muted autoplay></video>
-<div id="ui"><button id="b">Включить камеру</button><p id="m">Коснитесь экрана, и пчела полетит туда</p></div>
-<script>
-b.onclick=async()=>{
-  m.textContent='Запрашиваю камеру…';
-  try{
-    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
-    await v.play();
-    b.hidden=true;
-    m.textContent=window.THREE?'Коснитесь экрана, и пчела полетит туда':'Камера работает, но библиотека 3D не загрузилась';
-  }catch(e){m.textContent='Ошибка камеры: '+e.name+' '+e.message}
-};
-</script>
+<div id="ui"><button id="b">Запустить AR</button><p id="m">Проверяю телефон…</p></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const R=new THREE.WebGLRenderer({alpha:true,antialias:true});
-R.setPixelRatio(Math.min(devicePixelRatio,2));
+const T=THREE,R=new T.WebGLRenderer({alpha:true,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.xr.enabled=true;R.outputEncoding=T.sRGBEncoding;
 document.body.insertBefore(R.domElement,ui);
-const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(60,1,.1,100);
-S.add(new THREE.HemisphereLight(0xffffff,0x665533,1.1));
-const bee=new THREE.Group();S.add(bee);
-function ball(color,sx,sy,sz,x,y,z,parent=bee,opacity=1){
-  const m=new THREE.Mesh(new THREE.SphereGeometry(1,24,18),new THREE.MeshLambertMaterial({color,transparent:opacity<1,opacity}));
-  m.scale.set(sx,sy,sz);m.position.set(x,y,z);parent.add(m);return m;
-}
-ball(0xffc21c,.5,.36,.36,-.15,0,0);
-[-.38,-.12].forEach((x,i)=>{
-  const r=i?.362:.326;
-  const t=new THREE.Mesh(new THREE.TorusGeometry(r,.05,8,32),new THREE.MeshLambertMaterial({color:0x221a10}));
-  t.rotation.y=Math.PI/2;t.position.x=x;bee.add(t);
-});
-ball(0x221a10,.27,.27,.27,.42,.05,0);
-[1,-1].forEach(s=>{ball(0xffffff,.07,.09,.07,.63,.11,.13*s);ball(0x000000,.04,.05,.04,.69,.11,.14*s);ball(0x221a10,.02,.2,.02,.5,.4,.1*s)});
-ball(0x221a10,.14,.05,.05,-.66,0,0);
-const wings=[1,-1].map(s=>{const g=new THREE.Group();g.position.set(0,.3,.1*s);ball(0xdff4ff,.22,.02,.45,0,0,.42*s,g,.65);bee.add(g);return g});
-bee.scale.setScalar(.8);
+const S=new T.Scene(),C=new T.PerspectiveCamera(65,1,.01,30);
+S.add(new T.HemisphereLight(0xffffff,0x554433,1));
+const sun=new T.DirectionalLight(0xffffff,.8);sun.position.set(1,2,1);S.add(sun);
 
-let target=null,yaw=0,pitch=0,base=null;
-function size(){R.setSize(innerWidth,innerHeight,false);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
+// модель пчелы
+const bee=new T.Group(),model=new T.Group();bee.add(model);model.scale.setScalar(.09);S.add(bee);bee.visible=false;
+const mat=(color,o={})=>new T.MeshStandardMaterial(Object.assign({color,roughness:.8},o));
+const dark=mat(0x1c140c),rnd=(a=1)=>(Math.random()-.5)*a;
+function part(sx,sy,sz,x,y,z,m,fur,colorAt){
+  const g=new T.Group();g.position.set(x,y,z);model.add(g);
+  const geo=new T.SphereGeometry(1,48,32),p=geo.attributes.position,cols=[];
+  if(colorAt){
+    for(let i=0;i<p.count;i++){const c=colorAt(p.getX(i));cols.push(c.r,c.g,c.b)}
+    geo.setAttribute('color',new T.Float32BufferAttribute(cols,3));
+    m=mat(0xffffff,{vertexColors:true,roughness:.55});
+  }
+  const mesh=new T.Mesh(geo,m);mesh.scale.set(sx,sy,sz);g.add(mesh);
+  if(fur){
+    const pos=[],col=[];
+    for(let i=0;i<fur;i++){
+      const d=new T.Vector3(rnd(),rnd(),rnd()).normalize(),c=colorAt?colorAt(d.x):new T.Color(0xb98a3a);
+      const a=new T.Vector3(d.x*sx,d.y*sy,d.z*sz),e=a.clone().addScaledVector(d,.04+Math.random()*.05);
+      pos.push(a.x,a.y,a.z,e.x,e.y,e.z);col.push(c.r,c.g,c.b,c.r*1.3,c.g*1.3,c.b*1.3);
+    }
+    const f=new T.BufferGeometry();
+    f.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    f.setAttribute('color',new T.Float32BufferAttribute(col,3));
+    g.add(new T.LineSegments(f,new T.LineBasicMaterial({vertexColors:true})));
+  }
+}
+const amber=new T.Color(0xd08a12),black=new T.Color(0x1c140c);
+part(.55,.33,.33,-.55,-.05,0,null,1800,x=>Math.floor((x+1)*3.5)%2?black:amber);
+part(.3,.29,.29,.1,.04,0,mat(0x6b4a1c),2500);
+part(.19,.24,.23,.46,0,0,dark,400);
+for(const s of[1,-1]){
+  part(.09,.16,.08,.53,.04,.18*s,mat(0x0d0906,{roughness:.15,metalness:.4}));
+}
+function tube(points,r){
+  const c=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
+  model.add(new T.Mesh(new T.TubeGeometry(c,16,r,6),dark));
+}
+for(const s of[1,-1]){
+  tube([[.55,.18,.07*s],[.72,.4,.13*s],[.95,.36,.24*s]],.018);
+  [.28,.08,-.12].forEach((x,i)=>tube([[x,-.18,.12*s],[x+.1-i*.12,-.38,.36*s],[x+.12-i*.2,-.62,.34*s],[x+.2-i*.22,-.68,.4*s]],.022));
+}
+const cv=document.createElement('canvas');cv.width=128;cv.height=256;
+const k=cv.getContext('2d');
+k.fillStyle='rgba(215,230,245,.3)';k.strokeStyle='rgba(60,45,30,.7)';k.lineWidth=2;
+k.beginPath();k.ellipse(64,128,56,124,0,0,7);k.fill();k.stroke();
+for(const x of[20,45,70,100]){k.beginPath();k.moveTo(64,250);k.quadraticCurveTo(x,150,x,40);k.stroke()}
+for(const y of[70,120]){k.beginPath();k.moveTo(20,y);k.lineTo(100,y+20);k.stroke()}
+const wm=new T.MeshBasicMaterial({map:new T.CanvasTexture(cv),transparent:true,side:T.DoubleSide,depthWrite:false});
+const wings=[];
+for(const s of[1,-1])for(const[x,w,l]of[[.15,.34,.95],[-.08,.24,.65]]){
+  const g=new T.Group();g.position.set(x,.26,.12*s);
+  const q=new T.Mesh(new T.PlaneGeometry(w,l),wm);
+  q.rotation.x=s*Math.PI/2;q.position.z=s*l/2;g.add(q);
+  g.rotation.y=s*.35;model.add(g);wings.push([g,s]);
+}
+
+// положение в пространстве
+const home=new T.Vector3(0,0,-.8),prev=new T.Vector3();
+let placed=false,ready=false,xr=false;
+function place(){
+  const cam=C;cam.updateMatrixWorld();
+  const d=new T.Vector3(0,0,-1).transformDirection(cam.matrixWorld);
+  home.setFromMatrixPosition(cam.matrixWorld).addScaledVector(d,.8);
+  bee.position.copy(home);placed=bee.visible=true;
+}
+function size(){if(R.xr.isPresenting)return;R.setSize(innerWidth,innerHeight,false);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
 addEventListener('resize',size);size();
-R.domElement.addEventListener('pointerdown',e=>{
-  const p=new THREE.Vector3(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2,.5).unproject(C).sub(C.position).normalize();
-  target=C.position.clone().addScaledVector(p,4);
-});
-b.addEventListener('click',async()=>{
-  try{
-    if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
-  }catch(e){}
+
+const hasXR=navigator.xr?navigator.xr.isSessionSupported('immersive-ar').catch(()=>false):Promise.resolve(false);
+let useXR=false;
+b.disabled=true;
+hasXR.then(ok=>{useXR=ok;b.disabled=false;m.textContent=ok?'Полный AR: вокруг пчелы можно ходить':'Упрощённый режим: поворачивайте телефон, стоя на месте'});
+
+async function startXR(){
+  const session=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['dom-overlay'],domOverlay:{root:document.body}});
+  R.xr.setReferenceSpaceType('local');
+  await R.xr.setSession(session);
+  xr=ready=true;placed=false;v.hidden=b.hidden=true;document.documentElement.style.background=document.body.style.background='transparent';
+  m.textContent='Коснитесь экрана, чтобы переместить пчелу перед собой';
+  session.addEventListener('select',place);
+  session.addEventListener('end',()=>location.reload());
+}
+async function startSimple(){
+  if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission().catch(()=>{});
+  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+  await v.play();b.hidden=true;
+  m.textContent='Поворачивайте телефон. Касание переносит пчелу перед вами';
+  const zee=new T.Vector3(0,0,1),fix=new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),q=new T.Quaternion(),rad=T.MathUtils.degToRad;
   addEventListener('deviceorientation',e=>{
     if(e.alpha===null)return;
-    if(!base)base={a:e.alpha,b:e.beta};
-    yaw=THREE.MathUtils.degToRad(((e.alpha-base.a+540)%360)-180);
-    pitch=THREE.MathUtils.degToRad(e.beta-base.b);
+    C.quaternion.setFromEuler(new T.Euler(rad(e.beta),rad(e.alpha),-rad(e.gamma),'YXZ')).multiply(fix)
+      .multiply(q.setFromAxisAngle(zee,-rad(screen.orientation?screen.orientation.angle:0)));
+    if(!ready){ready=true;place()}
   });
-},{once:true});
-let t=0,last=new THREE.Vector3(0,0,-4);
-R.setAnimationLoop(()=>{
-  t+=.016;
-  C.rotation.set(pitch,yaw,0,'YXZ');
-  const goal=target||new THREE.Vector3(Math.sin(t*.7)*1.1,Math.sin(t*1.3)*.6,-4+Math.cos(t*.7));
-  bee.position.lerp(goal,.03);
-  bee.position.y+=Math.sin(t*9)*.004;
-  const dx=bee.position.x-last.x;
-  if(Math.abs(dx)>.002)bee.rotation.y+=((dx>0?-.4:Math.PI+.4)-bee.rotation.y)*.08;
-  last.copy(bee.position);
-  wings.forEach((w,i)=>w.rotation.x=(i?1:-1)*(.3+Math.sin(t*50)*.6));
+  setTimeout(()=>{if(!ready){ready=true;place()}},1500);
+  R.domElement.addEventListener('pointerdown',place);
+}
+b.onclick=()=>(useXR?startXR():startSimple()).catch(e=>{m.textContent='Не запустилось: '+e.name+' '+e.message});
+
+R.setAnimationLoop(ms=>{
+  const t=(ms||0)/1000;
+  if(ready&&!placed&&xr&&t)place();
+  prev.copy(bee.position);
+  const goal=home.clone().add(new T.Vector3(Math.sin(t*.6)*.25,Math.sin(t*1.7)*.07,Math.sin(t*.9)*.2));
+  bee.position.lerp(goal,.04);
+  const d=bee.position.clone().sub(prev);
+  if(d.lengthSq()>1e-8){
+    const diff=Math.atan2(-d.z,d.x)-bee.rotation.y;
+    bee.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*.08;
+  }
+  wings.forEach(([w,s])=>w.rotation.x=-s*(.35+Math.sin(ms*.09)*.6));
   R.render(S,C);
 });
 </script>
