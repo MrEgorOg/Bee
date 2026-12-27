@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AR-пчела</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#9fd0e8;font-family:system-ui,sans-serif}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#ui{position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));text-align:center}
+button{font:600 18px system-ui;padding:14px 26px;border:0;border-radius:30px;background:#ffc21c;color:#231a00}
+p{margin:8px;color:#fff;text-shadow:0 1px 4px #000}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div id="ui"><button id="b">Включить камеру</button><p id="m">Коснитесь экрана, и пчела полетит туда</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const R=new THREE.WebGLRenderer({alpha:true,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.insertBefore(R.domElement,ui);
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(60,1,.1,100);
+S.add(new THREE.HemisphereLight(0xffffff,0x665533,1.1));
+const bee=new THREE.Group();S.add(bee);
+function ball(color,sx,sy,sz,x,y,z,parent=bee,opacity=1){
+  const m=new THREE.Mesh(new THREE.SphereGeometry(1,24,18),new THREE.MeshLambertMaterial({color,transparent:opacity<1,opacity}));
+  m.scale.set(sx,sy,sz);m.position.set(x,y,z);parent.add(m);return m;
+}
+ball(0xffc21c,.5,.36,.36,-.15,0,0);
+[-.38,-.12].forEach((x,i)=>{
+  const r=i?.362:.326;
+  const t=new THREE.Mesh(new THREE.TorusGeometry(r,.05,8,32),new THREE.MeshLambertMaterial({color:0x221a10}));
+  t.rotation.y=Math.PI/2;t.position.x=x;bee.add(t);
+});
+ball(0x221a10,.27,.27,.27,.42,.05,0);
+[1,-1].forEach(s=>{ball(0xffffff,.07,.09,.07,.63,.11,.13*s);ball(0x000000,.04,.05,.04,.69,.11,.14*s);ball(0x221a10,.02,.2,.02,.5,.4,.1*s)});
+ball(0x221a10,.14,.05,.05,-.66,0,0);
+const wings=[1,-1].map(s=>{const g=new THREE.Group();g.position.set(0,.3,.1*s);ball(0xdff4ff,.22,.02,.45,0,0,.42*s,g,.65);bee.add(g);return g});
+bee.scale.setScalar(.8);
+
+let target=null,yaw=0,pitch=0,base=null;
+function size(){R.setSize(innerWidth,innerHeight,false);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+R.domElement.addEventListener('pointerdown',e=>{
+  const p=new THREE.Vector3(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2,.5).unproject(C).sub(C.position).normalize();
+  target=C.position.clone().addScaledVector(p,4);
+});
+b.onclick=async()=>{
+  try{
+    if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
+  }catch(e){}
+  addEventListener('deviceorientation',e=>{
+    if(e.alpha===null)return;
+    if(!base)base={a:e.alpha,b:e.beta};
+    yaw=THREE.MathUtils.degToRad(((e.alpha-base.a+540)%360)-180);
+    pitch=THREE.MathUtils.degToRad(e.beta-base.b);
+  });
+  try{
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    b.hidden=true;
+  }catch(e){m.textContent='Камера не открылась. Нужна ссылка https и разрешение на камеру.'}
+};
+let t=0,last=new THREE.Vector3(0,0,-4);
+R.setAnimationLoop(()=>{
+  t+=.016;
+  C.rotation.set(pitch,yaw,0,'YXZ');
+  const goal=target||new THREE.Vector3(Math.sin(t*.7)*1.1,Math.sin(t*1.3)*.6,-4+Math.cos(t*.7));
+  bee.position.lerp(goal,.03);
+  bee.position.y+=Math.sin(t*9)*.004;
+  const dx=bee.position.x-last.x;
+  if(Math.abs(dx)>.002)bee.rotation.y+=((dx>0?-.4:Math.PI+.4)-bee.rotation.y)*.08;
+  last.copy(bee.position);
+  wings.forEach((w,i)=>w.rotation.x=(i?1:-1)*(.3+Math.sin(t*50)*.6));
+  R.render(S,C);
+});
+</script>
+</body>
+</html>
